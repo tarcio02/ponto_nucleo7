@@ -1,5 +1,11 @@
 import { useFocusEffect, useRouter } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -11,7 +17,8 @@ import {
 } from "react-native";
 
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from "../../env";
-import { bootstrapSession, getSession } from "../../lib/authSession";
+import { bootstrapSession } from "../../lib/authSession";
+import { supabase } from "../../lib/supabase";
 import ActivityLogItem, { ActivityLog } from "./ActivityLogItem";
 
 type ActivityLogListProps = {
@@ -71,8 +78,14 @@ export default function ActivityLogList({ header }: ActivityLogListProps) {
   }, []);
 
   const fetchPage = useCallback(async (pageIndex: number) => {
-    const session = getSession();
-    if (!session) {
+    let { data: sessionData, error: sessionErr } =
+      await supabase.auth.getSession();
+    let accessToken = sessionData?.session?.access_token ?? null;
+    if (sessionErr || !accessToken) {
+      const refresh = await supabase.auth.refreshSession();
+      accessToken = refresh.data?.session?.access_token ?? null;
+    }
+    if (!accessToken) {
       throw new Error("Usuario nao autenticado.");
     }
 
@@ -89,7 +102,7 @@ export default function ActivityLogList({ header }: ActivityLogListProps) {
     const response = await fetch(url.toString(), {
       headers: {
         apikey: SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${session.access_token}`,
+        Authorization: `Bearer ${accessToken}`,
         Range: `${offset}-${end}`,
         "Range-Unit": "items",
       },

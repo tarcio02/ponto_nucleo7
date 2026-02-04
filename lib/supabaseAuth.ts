@@ -45,7 +45,7 @@ export async function signInWithPassword(email: string, password: string) {
       headers: {
         "Content-Type": "application/json",
         apikey: SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+        // ✅ Authorization com anon key não é necessário aqui
       },
       body: JSON.stringify({ email, password }),
     },
@@ -91,7 +91,10 @@ export async function getProfile(userId: string, accessToken: string) {
     "select",
     "employee_code,full_name,job_title,avatar_url,active,face_enrolled",
   );
-  url.searchParams.set("user_id", `eq.${userId}`);
+
+  // ✅ CORREÇÃO: agora o id da tabela profiles = auth.uid()
+  url.searchParams.set("id", `eq.${userId}`);
+
   url.searchParams.set("limit", "1");
 
   const response = await fetch(url.toString(), {
@@ -122,7 +125,10 @@ type FaceEnrollRow = {
 export async function getFaceEnrolled(userId: string, accessToken: string) {
   const url = new URL(`${SUPABASE_URL}/rest/v1/profiles`);
   url.searchParams.set("select", "face_enrolled");
-  url.searchParams.set("user_id", `eq.${userId}`);
+
+  // ✅ CORREÇÃO: agora o id da tabela profiles = auth.uid()
+  url.searchParams.set("id", `eq.${userId}`);
+
   url.searchParams.set("limit", "1");
 
   const response = await fetch(url.toString(), {

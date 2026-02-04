@@ -14,9 +14,8 @@ export const CodeContainer = styled.KeyboardAvoidingView`
 `;
 
 export const Logo = styled.Image`
-  width: 200px;
-  height: 70px;
-  margin-bottom: 8px;
+  width: 400px;
+  height: 140px;
 `;
 
 export const Title = styled.Text`

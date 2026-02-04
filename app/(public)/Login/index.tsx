@@ -5,7 +5,7 @@ import { Alert, View } from "react-native";
 
 import * as S from "../../../components/tabs/TabsStyles";
 import { setSession } from "../../../lib/authSession";
-import { signInWithPassword } from "../../../lib/supabaseAuth";
+import { supabase } from "../../../lib/supabase";
 
 export default function LoginScreen() {
   const [email, setEmail] = useState("");
@@ -22,8 +22,27 @@ export default function LoginScreen() {
     setLoadingLogin(true);
 
     try {
-      const session = await signInWithPassword(email.trim(), password);
-      await setSession(session);
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+
+      if (error || !data.session) {
+        throw new Error(error?.message ?? "Falha ao autenticar.");
+      }
+
+      // Mantém compatibilidade com quem usa getSession() em memória
+      await setSession({
+        access_token: data.session.access_token,
+        refresh_token: data.session.refresh_token ?? "",
+        token_type: data.session.token_type ?? "bearer",
+        expires_in: data.session.expires_in ?? 0,
+        user: {
+          id: data.session.user.id,
+          email: data.session.user.email ?? null,
+        },
+      });
+
       Alert.alert("Login", "Autenticacao enviada.", [
         {
           text: "OK",

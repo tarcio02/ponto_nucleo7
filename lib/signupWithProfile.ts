@@ -23,7 +23,6 @@ export async function signupWithProfile(payload: SignupWithProfilePayload) {
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-      apikey: SUPABASE_ANON_KEY,
       "x-internal-secret": internalSecret,
     },
     body: JSON.stringify(payload),

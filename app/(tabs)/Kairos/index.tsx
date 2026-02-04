@@ -3,10 +3,12 @@ import { ScanFace, Trash2 } from "lucide-react-native";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "react-native";
 
+import { supabase } from "@/lib/supabase";
+import { setHasFace } from "../../../lib/faceStatus";
 import * as S from "../../../components/tabs/CadastroStyles";
 import * as C from "../../../components/tabs/CameraStyles";
 import { SUPABASE_ANON_KEY } from "../../../env";
-import { bootstrapSession, getSession } from "../../../lib/authSession";
+import { bootstrapSession } from "../../../lib/authSession";
 import { getProfile, getUser } from "../../../lib/supabaseAuth";
 
 const VALIDATE_FACE_URL =
@@ -57,16 +59,17 @@ export default function KairosScreen() {
   }, [permission?.granted, requestPermission]);
 
   useEffect(() => {
-    const session = getSession();
-    if (!session) {
-      const message = "Usuário não autenticado.";
-      setProfileError(message);
-      setLoadingProfile(false);
-      Alert.alert("Erro", message);
-      return;
-    }
-
     const run = async () => {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const session = sessionData?.session;
+      if (!session) {
+        const message = "Usuário não autenticado.";
+        setProfileError(message);
+        setLoadingProfile(false);
+        Alert.alert("Erro", message);
+        return;
+      }
+
       try {
         setLoadingProfile(true);
         setProfileError(null);
@@ -271,8 +274,12 @@ export default function KairosScreen() {
   }
 
   async function handleSubmit() {
-    if (loadingProfile || profileError) {
+    if (loadingProfile) {
       Alert.alert("Atenção", "Aguarde carregar seu perfil para continuar.");
+      return;
+    }
+    if (profileError) {
+      Alert.alert("Atenção", "Não foi possível carregar seu perfil.");
       return;
     }
     if (!fullName.trim() || !employeeCode.trim()) {
@@ -288,13 +295,6 @@ export default function KairosScreen() {
       return;
     }
 
-    const session = getSession();
-    const accessToken = session?.access_token;
-    if (!accessToken) {
-      Alert.alert("Erro", "Sessao expirada. Faça login novamente.");
-      return;
-    }
-
     if (loadingEnroll) return;
     setLoadingEnroll(true);
 
@@ -306,7 +306,6 @@ export default function KairosScreen() {
         );
         return;
       }
-
       if (!SUPABASE_ANON_KEY) {
         Alert.alert(
           "Configuracao faltando",
@@ -315,9 +314,25 @@ export default function KairosScreen() {
         return;
       }
 
+      // ✅ sempre pega a sessão atual do SDK (não use token “guardado”)
+      let { data: sessionData, error: sessionErr } =
+        await supabase.auth.getSession();
+
+      // Se ainda não tiver sessão (ou deu erro), tenta refresh 1x
+      if (sessionErr || !sessionData?.session?.access_token) {
+        const refreshRes = await supabase.auth.refreshSession();
+        sessionData = refreshRes.data ?? sessionData;
+      }
+
+      const accessToken = sessionData?.session?.access_token?.trim();
+      if (!accessToken) {
+        Alert.alert("Erro", "Sessão expirada. Faça login novamente.");
+        return;
+      }
+
       const payloadBase64 = capturedBase64.startsWith("data:image")
-        ? capturedBase64
-        : `data:image/jpeg;base64,${capturedBase64}`;
+        ? capturedBase64.trim()
+        : `data:image/jpeg;base64,${capturedBase64.trim()}`;
 
       const res = await fetch(EDGE_ENROLL_URL, {
         method: "POST",
@@ -326,20 +341,40 @@ export default function KairosScreen() {
           apikey: SUPABASE_ANON_KEY,
           Authorization: `Bearer ${accessToken}`,
         },
-        body: JSON.stringify({ image_base64: payloadBase64 }),
+        body: JSON.stringify({
+          image_base64: payloadBase64,
+          // opcional:
+          // gallery_name: "foto_da_galera",
+        }),
       });
 
-      const data = await res.json().catch(() => ({}));
+      // ✅ lê como texto primeiro (evita crash em resposta não-JSON)
+      const rawText = await res.text();
+      let data: any = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = {};
+      }
+
       if (!res.ok || data?.ok === false) {
+        // ✅ mensagem mais diagnóstica (401 geralmente é JWT/header)
         const detail =
+          data?.details ??
           data?.reason ??
           data?.error ??
           data?.face_status ??
           (typeof data?.message === "string" ? data.message : null);
+
+        const hint =
+          res.status === 401
+            ? " (401: verifique se Authorization Bearer está chegando e se a function exige JWT)"
+            : "";
+
         throw new Error(
           detail
-            ? `Falha ao enviar foto (${detail}).`
-            : "Falha ao enviar foto.",
+            ? `Falha ao enviar foto (${detail}).${hint}`
+            : `Falha ao enviar foto (HTTP ${res.status}).${hint}`,
         );
       }
 
@@ -349,6 +384,7 @@ export default function KairosScreen() {
       setCapturedSize(null);
       setValidationStatus("idle");
       setValidationMessage(null);
+      setHasFace(true);
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Falha ao enviar foto.";

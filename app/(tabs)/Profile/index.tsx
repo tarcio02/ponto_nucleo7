@@ -6,7 +6,7 @@ import { Alert, Keyboard, Pressable, StyleSheet } from "react-native";
 
 import ActivityLogList from "../../../components/activity-log/ActivityLogList";
 import * as S from "../../../components/tabs/ProfileStyles";
-import { bootstrapSession, getSession } from "../../../lib/authSession";
+import { bootstrapSession } from "../../../lib/authSession";
 import { setHasFace } from "../../../lib/faceStatus";
 import {
   getAvatarUrl,
@@ -15,6 +15,7 @@ import {
   getProfile,
   getUser,
 } from "../../../lib/supabaseAuth";
+import { supabase } from "../../../lib/supabase";
 
 type BalanceStatus = "positive" | "negative" | "neutral";
 export default function ProfileScreen() {
@@ -85,29 +86,31 @@ export default function ProfileScreen() {
       setKeyboardVisible(false),
     );
 
-    const session = getSession();
-    if (!session) {
-      Alert.alert("Erro", "Usuario nao autenticado.");
-      return;
-    }
-
     const run = async () => {
       try {
-        const user = await getUser(session.access_token);
-        if (!user) {
+        // recupera/refresh a sessão
+        let { data: sessionData, error: sessionErr } =
+          await supabase.auth.getSession();
+        let session = sessionData?.session;
+        if (sessionErr || !session) {
+          const refresh = await supabase.auth.refreshSession();
+          session = refresh.data?.session ?? null;
+        }
+        if (!session?.access_token) {
           throw new Error("Usuario nao autenticado");
         }
+        const accessToken = session.access_token;
 
-        const profile = await getProfile(user.id, session.access_token);
+        const user = await getUser(accessToken);
+        if (!user) throw new Error("Usuario nao autenticado");
+
+        const profile = await getProfile(user.id, accessToken);
         if (!profile.active) {
           throw new Error("Usuario inativo");
         }
 
         try {
-          const faceEnrolled = await getFaceEnrolled(
-            user.id,
-            session.access_token,
-          );
+          const faceEnrolled = await getFaceEnrolled(user.id, accessToken);
           setHasFaceState(faceEnrolled ?? null);
           setHasFace(faceEnrolled ?? null);
         } catch {
@@ -116,7 +119,7 @@ export default function ProfileScreen() {
         }
 
         const avatarUrl =
-          (await getAvatarUrl(profile.avatar_url, session.access_token)) ??
+          (await getAvatarUrl(profile.avatar_url, accessToken)) ??
           "https://i.pravatar.cc/200?img=32";
 
         setEmployee({
@@ -125,22 +128,23 @@ export default function ProfileScreen() {
           avatarUrl,
           online: true,
         });
+
+        // banco de horas usando o mesmo token
+        try {
+          const bankBalance = await getBankHoursBalance(accessToken);
+          setBalanceMinutes(bankBalance);
+        } catch (err) {
+          const message =
+            err instanceof Error
+              ? err.message
+              : "Falha ao carregar banco de horas.";
+          Alert.alert("Erro", message);
+          setBalanceMinutes(0);
+        }
       } catch (err) {
         const message =
           err instanceof Error ? err.message : "Falha ao carregar perfil.";
         Alert.alert("Erro", message);
-      }
-
-      try {
-        const bankBalance = await getBankHoursBalance(session.access_token);
-        setBalanceMinutes(bankBalance);
-      } catch (err) {
-        const message =
-          err instanceof Error
-            ? err.message
-            : "Falha ao carregar banco de horas.";
-        Alert.alert("Erro", message);
-        setBalanceMinutes(0);
       }
     };
 
@@ -271,7 +275,10 @@ export default function ProfileScreen() {
               </S.BankCard>
             )}
 
-            <S.HeaderActions style={{ opacity: hasFace === false ? 0.5 : 1 }}>
+            <S.HeaderActions
+              style={{ opacity: hasFace === false ? 0.5 : 1 }}
+              pointerEvents={hasFace === false ? "none" : "auto"}
+            >
               <S.HeaderBtn
                 onPress={() => setJustifyOpen(true)}
                 disabled={hasFace === false}
